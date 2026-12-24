@@ -19,7 +19,8 @@ def main():
         raise RuntimeError("Telegram connection failed; check secrets and start the bot") from None
     appname = os.environ.get("RELIEFWEB_APPNAME", "").strip()
     if not appname:
-        raise RuntimeError("Set RELIEFWEB_APPNAME to an approved ReliefWeb application name")
+        print("Telegram test passed; news source disabled until an approved ReliefWeb appname is configured")
+        return
     payload = {"limit":10,"sort":["date.created:desc"],"filter":{"field":"country.iso3","value":"pse"},"fields":{"include":["title","url","date.created","source.name"]}}
     reports = request("https://api.reliefweb.int/v2/reports?appname="+urllib.parse.quote(appname),payload)
     lines = ["PSIC | موجز للمراجعة البشرية", "المصدر التجميعي: ReliefWeb", "تحقق من البيان الأصلي قبل النشر.", ""]
