@@ -12,8 +12,16 @@ def main():
     chat = os.environ["TELEGRAM_REVIEW_CHAT_ID"]
     if chat.startswith("@") or not chat.isdigit():
         raise ValueError("Use a private individual review chat numeric ID")
+    try:
+        request("https://api.telegram.org/bot"+token+"/sendMessage", {"chat_id":chat,"text":"PSIC | اختبار الاتصال بالمراجعة الخاصة"})
+        print("Telegram review connection OK")
+    except Exception:
+        raise RuntimeError("Telegram connection failed; check secrets and start the bot") from None
+    appname = os.environ.get("RELIEFWEB_APPNAME", "").strip()
+    if not appname:
+        raise RuntimeError("Set RELIEFWEB_APPNAME to an approved ReliefWeb application name")
     payload = {"limit":10,"sort":["date.created:desc"],"filter":{"field":"country.iso3","value":"pse"},"fields":{"include":["title","url","date.created","source.name"]}}
-    reports = request("https://api.reliefweb.int/v2/reports?appname="+urllib.parse.quote(os.environ.get("RELIEFWEB_APPNAME","psic-news-engine")),payload)
+    reports = request("https://api.reliefweb.int/v2/reports?appname="+urllib.parse.quote(appname),payload)
     lines = ["PSIC | موجز للمراجعة البشرية", "المصدر التجميعي: ReliefWeb", "تحقق من البيان الأصلي قبل النشر.", ""]
     for item in reports.get("data",[]):
         f=item["fields"]
