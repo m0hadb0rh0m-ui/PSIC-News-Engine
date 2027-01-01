@@ -20,7 +20,7 @@ Settings → Secrets and variables → Actions:
 - TELEGRAM_CHANNEL_ID: اختياري، الافتراضي @PSIC_Official. يجب أن يكون البوت مشرفاً بصلاحية نشر الرسائل.
 - PSIC_ENABLED=true: تفعيل الإرسال المجدول واليدوي.
 - PSIC_AUTO_PUBLIC=false: إيقاف النشر العام والإبقاء على المراجعة الخاصة.
-- PSIC_MAX_ITEMS: افتراضياً 4 محاولات تحرير كل نصف ساعة؛ يمكن ضبطه من 1 إلى 30 بما يلائم سرعة المشغّل.
+- PSIC_MAX_ITEMS: افتراضياً 10 محاولات تحرير بحد أقصى 6 منشورات كل نصف ساعة؛ يمكن ضبطه من 1 إلى 30 بما يلائم سرعة المشغّل.
 - RELIEFWEB_APPNAME: اسم التطبيق المعتمد اختيارياً.
 - PSIC_EXTRA_SOURCES: مصفوفة JSON اختيارية للمصادر الإضافية، تضم name وregion وurl وtype (rss أو discover). راجع صلاحية المصدر ورخصته.
 
