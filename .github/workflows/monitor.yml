@@ -61,6 +61,11 @@ jobs:
           curl --fail --silent http://127.0.0.1:11434/api/version
           docker exec psic-ollama ollama pull qwen3:4b
           docker exec psic-ollama ollama pull bge-m3
+      - name: Verify local Arabic model and embeddings
+        if: github.event_name == 'workflow_dispatch' && !inputs.live
+        env:
+          PSIC_AI_BACKEND: ollama
+        run: python news_engine.py --model-smoke
       - name: Collect, deduplicate, edit and route news
         env:
           PSIC_AI_BACKEND: ollama
@@ -68,7 +73,7 @@ jobs:
           TELEGRAM_REVIEW_CHAT_ID: ${{ secrets.TELEGRAM_REVIEW_CHAT_ID }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
           RELIEFWEB_APPNAME: ${{ vars.RELIEFWEB_APPNAME }}
-          PSIC_MAX_ITEMS: ${{ vars.PSIC_MAX_ITEMS || '4' }}
+          PSIC_MAX_ITEMS: ${{ vars.PSIC_MAX_ITEMS || '10' }}
           PSIC_EXTRA_SOURCES: ${{ vars.PSIC_EXTRA_SOURCES }}
           PSIC_AUTO_PUBLIC: ${{ vars.PSIC_AUTO_PUBLIC != 'false' }}
           LIVE: ${{ (github.event_name == 'schedule' && vars.PSIC_ENABLED == 'true') || (github.event_name == 'workflow_dispatch' && inputs.live && vars.PSIC_ENABLED == 'true') }}
@@ -80,4 +85,6 @@ jobs:
           fi
       - name: Stop local models
         if: always()
-        run: docker rm -f psic-ollama || true
+        run: |
+          docker rm -f psic-ollama || true
+          sudo chown -R "$(id -u):$(id -g)" .ollama-models || true
