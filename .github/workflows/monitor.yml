@@ -75,8 +75,8 @@ jobs:
           RELIEFWEB_APPNAME: ${{ vars.RELIEFWEB_APPNAME }}
           PSIC_MAX_ITEMS: ${{ vars.PSIC_MAX_ITEMS || '10' }}
           PSIC_EXTRA_SOURCES: ${{ vars.PSIC_EXTRA_SOURCES }}
-          PSIC_AUTO_PUBLIC: ${{ vars.PSIC_AUTO_PUBLIC != 'false' }}
-          LIVE: ${{ (github.event_name == 'schedule' && vars.PSIC_ENABLED == 'true') || (github.event_name == 'workflow_dispatch' && inputs.live && vars.PSIC_ENABLED == 'true') }}
+          PSIC_AUTO_PUBLIC: ${{ vars.PSIC_AUTO_PUBLIC == 'true' }}
+          LIVE: ${{ vars.PSIC_LIVE_ENABLED == 'true' && ((github.event_name == 'schedule' && vars.PSIC_ENABLED == 'true') || (github.event_name == 'workflow_dispatch' && inputs.live && vars.PSIC_ENABLED == 'true')) }}
         run: |
           if [ "$LIVE" = "true" ]; then
             python news_engine.py --live --persist-git
