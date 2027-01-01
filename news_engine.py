@@ -14,12 +14,15 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+from html.parser import HTMLParser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 UTC = timezone.utc
-CATEGORIES = ("صحة", "تعليم", "اقتصاد", "علوم وتقنية", "ثقافة", "رياضة", "إنساني", "شؤون عامة")
-AUTO_CATEGORIES = {"تعليم", "اقتصاد", "علوم وتقنية", "ثقافة", "رياضة"}
+CATEGORIES = ("صحة", "تعليم", "اقتصاد", "علوم وتقنية", "ثقافة", "رياضة", "إنساني", "شؤون عامة", "خدمات وبلديات", "طقس")
+AUTO_CATEGORIES = {"تعليم", "اقتصاد", "علوم وتقنية", "ثقافة", "رياضة", "خدمات وبلديات", "طقس"}
+GAZA = re.compile(r"غز[ةه]|خ[اأ]ن يونس|خانيونس|دير البلح|رفح|الشمال الغزي|النصيرات|البريج|المغازي|جباليا|بيت لاهيا|بيت حانون|gaza|khan younis|rafah", re.I)
+RISK = re.compile(r"حرب|احتلال|نزاع|قت[لىل]|شهيد|شهداء|مجزرة|قصف|مسلح|مواجه|عسكري|أمن|مخابرات|انفجار|استشهاد|إجلاء|اخلاء|إخلاء|نفق|حاجز|أسرى|تحذير|كارثة|فيضانات|زلزال|war|conflict|military|occupation|security|casualt|evacuat|hostage|disaster|flood|earthquake", re.I)
 # Avoid ingesting operational conflict details; broad civilian humanitarian reports may be reviewed.
 SENSITIVE = re.compile(r"\b(?:military|troops|soldiers?|strike[s]?|attack[s]?|weapon[s]?|missile[s]?|rocket[s]?|bomb[s]?|raid[s]?|clash(?:es)?|gunfire|battalion|airstrike[s]?|frontline|hostage[s]?|assassination|killed|shooting)\b|قصف|غارة|غارات|اشتباك|صاروخ|صواريخ|استهداف|اقتحام|تمركز|تحركات عسكرية|قوات|جنود|كتائب|معارك|اغتيال|إطلاق نار|هجوم|مقتل", re.I)
 STOP = set("في من على الى عن ان هذا هذه ذلك التي الذي اليوم امس بعد قبل مع و الى the a an of in on to for and as by".split())
@@ -56,14 +59,14 @@ def parse_date(value):
             return None
     return result.astimezone(UTC) if result and result.tzinfo else None
 
-def http(url, payload=None, key=None, limit=4_000_000):
+def http(url, payload=None, key=None, limit=4_000_000, timeout=25):
     headers = {"User-Agent": "PSIC-Civilian-News/2.0", "Accept": "application/json, application/rss+xml, application/xml, text/xml"}
     if key:
         headers["Authorization"] = "Bearer " + key
     if payload is not None:
         headers["Content-Type"] = "application/json"
     request = urllib.request.Request(url, data=None if payload is None else json.dumps(payload).encode(), headers=headers)
-    with urllib.request.urlopen(request, timeout=25) as response:
+    with urllib.request.urlopen(request, timeout=timeout) as response:
         data = response.read(limit + 1)
         if len(data) > limit:
             raise ValueError("Response too large")
@@ -88,7 +91,8 @@ def make_item(source, title, summary, url, published, publisher=None):
     except ValueError:
         return None
     return {"title":title[:320], "summary":summary[:1800], "url":url,
-            "source":publisher or source["name"], "region":source["region"], "date":date.isoformat()}
+            "source":publisher or source["name"], "region":source["region"], "date":date.isoformat(),
+            "gaza":bool(GAZA.search(title+" "+summary))}
 
 def parse_feed(data, source):
     if b"<!DOCTYPE" in data.upper() or b"<!ENTITY" in data.upper():
@@ -105,7 +109,30 @@ def parse_feed(data, source):
             items.append(item)
     return items
 
+class FeedDiscovery(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.links = []
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "link" and "alternate" in a.get("rel","").lower().split() and ("rss" in a.get("type","").lower() or "atom" in a.get("type","").lower()):
+            if a.get("href"):
+                self.links.append(a["href"])
+
+def discover_feed(source):
+    parser = FeedDiscovery()
+    parser.feed(http(source["url"]).decode("utf-8", errors="replace"))
+    host = urllib.parse.urlsplit(source["url"]).hostname.removeprefix("www.")
+    for href in parser.links:
+        link = urllib.parse.urljoin(source["url"],href)
+        p = urllib.parse.urlsplit(link)
+        if p.scheme == "https" and p.hostname and p.hostname.removeprefix("www.") == host:
+            return parse_feed(http(link),source)
+    raise ValueError("No publisher-declared RSS or Atom feed")
+
 def fetch(source):
+    if source["type"] == "discover":
+        return discover_feed(source)
     if source["type"] == "rss":
         return parse_feed(http(source["url"]), source)
     appname = os.getenv("RELIEFWEB_APPNAME", "").strip()
@@ -138,16 +165,18 @@ def collect(sources):
                 print(f"{source['name']}: unavailable ({type(exc).__name__})")
     if not successes:
         raise RuntimeError("All configured sources failed")
-    # Alternate local and international candidates so one busy feed cannot starve local news.
-    local = sorted((x for x in items if x["region"] == "فلسطين"), key=lambda x: x["date"], reverse=True)
-    world = sorted((x for x in items if x["region"] != "فلسطين"), key=lambda x: x["date"], reverse=True)
-    alternated = []
-    for i in range(max(len(local), len(world))):
-        if i < len(local):
-            alternated.append(local[i])
-        if i < len(world):
-            alternated.append(world[i])
-    return alternated
+    # Two Gaza candidates, then one other Palestinian and one global candidate.
+    gaza = sorted((x for x in items if x.get("gaza")), key=lambda x:x["date"], reverse=True)
+    local = sorted((x for x in items if not x.get("gaza") and x["region"]=="فلسطين"),key=lambda x:x["date"],reverse=True)
+    world = sorted((x for x in items if not x.get("gaza") and x["region"]!="فلسطين"),key=lambda x:x["date"],reverse=True)
+    ordered = []
+    from collections import deque
+    g,l,w = map(deque,(gaza,local,world))
+    while g or l or w:
+        for q in (g,g,l,w):
+            if q:
+                ordered.append(q.popleft())
+    return ordered
 
 def tokens(title):
     return sorted({digest(t)[:24] for t in normalized(title).split() if t not in STOP and len(t) > 2})
@@ -176,6 +205,15 @@ def duplicate(candidate, history):
             return True
     return False
 
+def local_backend():
+    return os.getenv("PSIC_AI_BACKEND") == "ollama"
+
+def ollama(path, payload):
+    try:
+        return json.loads(http("http://127.0.0.1:11434/api/"+path,payload,timeout=240))
+    except Exception as exc:
+        raise RuntimeError("Local AI request failed ("+type(exc).__name__+")") from None
+
 def ai(path, payload):
     key = os.environ["OPENAI_API_KEY"]
     try:
@@ -197,6 +235,15 @@ def rewrite(item):
         "usable=false عند نقص التفاصيل أو وجود بيانات شخصية أو تفاصيل ميدانية أو أخبار عن هجمات وأسلحة وتحركات عسكرية أو تحريض. "
         "للخبر غير الصالح أعد حقول نصية فارغة. لا تضع روابط أو وسوماً في النص."
     )
+    schema = {"type":"object","properties":fields,"required":list(fields),"additionalProperties":False}
+    if local_backend():
+        local = ollama("chat", {"model":"qwen3:4b","stream":False,"think":False,
+            "format":schema,"options":{"temperature":0.1,"num_ctx":4096,"num_predict":420,"num_thread":4},
+            "messages":[{"role":"system","content":instructions},{"role":"user","content":json.dumps(item,ensure_ascii=False)}]})
+        if not local.get("done") or local.get("done_reason")=="length":
+            raise ValueError("Incomplete local editorial response")
+        draft = json.loads(local["message"]["content"])
+        return validate_draft(item,draft)
     result = ai("responses", {"model":os.getenv("OPENAI_MODEL") or "gpt-6.1-terra", "instructions":instructions,
               "input":json.dumps(item,ensure_ascii=False), "store":False, "max_output_tokens":1200,
               "text":{"format":{"type":"json_schema","name":"news_draft","strict":True,
@@ -205,6 +252,11 @@ def rewrite(item):
         raise ValueError("Incomplete editorial response")
     texts = [c["text"] for m in result.get("output",[]) for c in m.get("content",[]) if c.get("type") == "output_text"]
     draft = json.loads("".join(texts))
+    return validate_draft(item,draft)
+
+def validate_draft(item,draft):
+    if not isinstance(draft,dict) or not all(isinstance(draft.get(k),str) for k in ("title","summary","event","category","region")) or type(draft.get("usable")) is not bool or type(draft.get("sensitive")) is not bool:
+        raise ValueError("Invalid draft type")
     if not draft["usable"] or not all(draft[k].strip() for k in ("title","summary","event")):
         return None
     if SENSITIVE.search(draft["title"]+" "+draft["summary"]+" "+draft["event"]):
@@ -213,9 +265,25 @@ def rewrite(item):
         raise ValueError("Invalid editorial fields")
     if len(draft["title"]) > 180 or len(draft["summary"]) > 1100 or len(draft["event"]) > 300:
         raise ValueError("Oversized editorial fields")
+    if not re.search(r"[\u0600-\u06ff]",draft["title"]) or not re.search(r"[\u0600-\u06ff]",draft["summary"]):
+        raise ValueError("Arabic output required")
+    # Number checking is conservative: avoid auto-posting any claim with changed or new digits.
+    def numbers(v):
+        return set(re.findall(r"\d+",unicodedata.normalize("NFKC", v).translate(str.maketrans("٠١٢٣٤٥٦٧٨٩","0123456789"))))
+    source_text=item["title"]+" "+item["summary"]
+    if numbers(draft["title"]+" "+draft["summary"])-numbers(source_text):
+        draft["sensitive"]=True
+    if RISK.search(source_text+" "+draft["title"]+" "+draft["summary"]):
+        draft["sensitive"]=True
     return draft
 
 def embed(event):
+    if local_backend():
+        result=ollama("embed",{"model":"bge-m3","input":event,"keep_alive":"10m"})
+        vector=result["embeddings"][0]
+        if len(vector)!=1024 or not all(isinstance(x,(float,int)) and math.isfinite(x) for x in vector):
+            raise ValueError("Invalid local embedding")
+        return [round(x,5) for x in vector]
     result = ai("embeddings", {"model":"text-embedding-3-small","input":event,"dimensions":256})
     vector = result["data"][0]["embedding"]
     if len(vector) != 256 or not all(isinstance(x,(float,int)) and math.isfinite(x) for x in vector):
@@ -223,7 +291,7 @@ def embed(event):
     return [round(x,5) for x in vector]
 
 def format_message(item, draft, public=False):
-    label = "فلسطين" if item["region"] == "فلسطين" or draft["region"] == "فلسطين" else "العالم"
+    label = "قطاع غزة" if item.get("gaza") else ("فلسطين" if item["region"] == "فلسطين" or draft["region"] == "فلسطين" else "العالم")
     return ("PSIC | "+label+" • "+draft["category"]+"\n\n"+draft["title"]+"\n\n"+draft["summary"]+
             "\n\nالمصدر: "+item["source"]+"\nتاريخ المصدر: "+item["date"][:10]+"\n"+item["url"]+
             "\n\n@PSIC_Official"+("" if public else "\nمسودة آلية للمراجعة التحريرية"))
@@ -241,6 +309,43 @@ def reserve(state, history, entry, persist):
     if persist:
         git_save(state.parent)
 
+def telegram_api(method, payload=None):
+    token=os.environ["TELEGRAM_BOT_TOKEN"]
+    try:
+        result=json.loads(http("https://api.telegram.org/bot"+token+"/"+method,payload))
+        if not result.get("ok"):
+            raise RuntimeError("Telegram rejected request")
+        return result["result"]
+    except Exception:
+        raise RuntimeError("Telegram "+method+" failed; verify bot and destination") from None
+
+def destinations():
+    bot=telegram_api("getMe")
+    review=os.getenv("TELEGRAM_REVIEW_CHAT_ID","")
+    channel=os.getenv("TELEGRAM_CHANNEL_ID") or "@PSIC_Official"
+    valid={}
+    if review:
+        try:
+            chat=telegram_api("getChat",{"chat_id":review})
+            if chat.get("type") == "private":
+                valid["review"]=review
+            else:
+                print("Review destination is not a private chat")
+        except RuntimeError:
+            print("Review chat access failed")
+    if os.getenv("PSIC_AUTO_PUBLIC") == "true":
+        try:
+            chat=telegram_api("getChat",{"chat_id":channel})
+            member=telegram_api("getChatMember",{"chat_id":channel,"user_id":bot["id"]})
+            if chat.get("type")=="channel" and member.get("status") in {"administrator","creator"} and (member.get("status")=="creator" or member.get("can_post_messages")):
+                valid["public"]=channel
+            else:
+                print("Public channel permission not granted")
+        except RuntimeError:
+            print("Public channel access failed")
+    print("Telegram verified destinations:",", ".join(valid) or "none")
+    return valid
+
 def telegram(chat, message):
     try:
         token = os.environ["TELEGRAM_BOT_TOKEN"]
@@ -256,9 +361,22 @@ def main():
     parser.add_argument("--state",type=Path,default=Path(".psic-state/state.json"))
     parser.add_argument("--live",action="store_true")
     parser.add_argument("--persist-git",action="store_true")
+    parser.add_argument("--check-telegram",action="store_true")
     args = parser.parse_args()
-    if args.live and (not args.persist_git or not os.getenv("OPENAI_API_KEY") or not os.getenv("TELEGRAM_BOT_TOKEN") or not os.getenv("TELEGRAM_REVIEW_CHAT_ID")):
-        raise RuntimeError("Live delivery requires durable git state, OpenAI key and Telegram review credentials")
+    delivery={}
+    if args.live or args.check_telegram:
+        if not os.getenv("TELEGRAM_BOT_TOKEN"):
+            if args.live: raise RuntimeError("Telegram bot token missing")
+            print("Telegram bot token missing")
+        else:
+            try:
+                delivery=destinations()
+            except RuntimeError as exc:
+                print(str(exc))
+        if args.live and (not args.persist_git or not delivery):
+            raise RuntimeError("Live delivery requires durable git state and at least one verified destination")
+    if args.live and not (local_backend() or os.getenv("OPENAI_API_KEY")):
+        raise RuntimeError("No editorial model configured")
     history = json.loads(args.state.read_text()) if args.state.exists() else []
     history = [h for h in history if parse_date(h["date"]) >= now()-timedelta(days=30)]
     sources = json.loads((ROOT/"sources.json").read_text(encoding="utf-8"))
@@ -269,25 +387,31 @@ def main():
     for item in items:
         if duplicate(fingerprint(item),history):
             continue
-        if not os.getenv("OPENAI_API_KEY"):
+        if not (local_backend() or os.getenv("OPENAI_API_KEY")):
             history.append(fingerprint(item))
             print("Preview eligible:", item["source"], item["date"])
             continue
         if attempts >= budget:
             break
         attempts += 1
-        draft = rewrite(item)
-        if not draft:
+        try:
+            draft = rewrite(item)
+            if not draft:
+                continue
+            entry = fingerprint(item,draft,embed(draft["event"]))
+        except (ValueError,KeyError,TypeError) as exc:
+            print("Invalid draft skipped:",type(exc).__name__)
             continue
-        entry = fingerprint(item,draft,embed(draft["event"]))
         if duplicate(entry,history):
             continue
-        public = (os.getenv("PSIC_AUTO_PUBLIC") == "true" and item["region"] == "عالمي"
-                  and draft["region"] == "عالمي" and not draft["sensitive"] and draft["category"] in AUTO_CATEGORIES
-                  and bool(os.getenv("TELEGRAM_CHANNEL_ID")))
+        public = ("public" in delivery and not draft["sensitive"] and draft["category"] in AUTO_CATEGORIES)
+        destination = delivery.get("public" if public else "review")
+        if args.live and not destination:
+            print("Review needed but not configured; retained for later")
+            continue
         if args.live:
             reserve(args.state,history,entry,args.persist_git)
-            telegram(os.environ["TELEGRAM_CHANNEL_ID"] if public else os.environ["TELEGRAM_REVIEW_CHAT_ID"],format_message(item,draft,public))
+            telegram(destination,format_message(item,draft,public))
         else:
             history.append(entry)
             print("Preview draft:", draft["category"], item["source"])
