@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 from email.utils import format_datetime
 from news_engine import (canonical, normalized, parse_feed, now, fingerprint, duplicate,
-                         format_message, reserve, rewrite, embed)
+                         format_message, reserve, rewrite, embed, validate_draft, destinations)
 
 class NewsTests(unittest.TestCase):
     def item(self, title="افتتاح مركز تعليمي جديد في المدينة", url="https://example.org/news/1"):
@@ -63,6 +63,26 @@ class NewsTests(unittest.TestCase):
             self.assertEqual(rewrite(self.item())["category"],"تعليم")
         with patch("news_engine.ai",return_value={"status":"incomplete"}):
             with self.assertRaises(ValueError): rewrite(self.item())
+    def test_local_rewrite(self):
+        import json
+        with patch.dict("os.environ",{"PSIC_AI_BACKEND":"ollama"}):
+            with patch("news_engine.ollama",return_value={"done":True,"done_reason":"stop","message":{"content":json.dumps(self.draft())}}):
+                self.assertEqual(rewrite(self.item())["category"],"تعليم")
+    def test_local_embedding(self):
+        with patch.dict("os.environ",{"PSIC_AI_BACKEND":"ollama"}):
+            with patch("news_engine.ollama",return_value={"embeddings":[[0.01]*1024]}):
+                self.assertEqual(len(embed("خبر مدني")),1024)
+    def test_gaza_label(self):
+        item=self.item();item["gaza"]=True
+        self.assertIn("قطاع غزة",format_message(item,self.draft()))
+    def test_new_numbers_review(self):
+        draft=self.draft();draft["summary"]="افتتح المركز أبوابه لـ 500 طالب."
+        self.assertTrue(validate_draft(self.item(),draft)["sensitive"])
+    def test_telegram_access(self):
+        answers=[{"id":123},{"type":"private"},{"type":"channel"},{"status":"administrator","can_post_messages":True}]
+        with patch.dict("os.environ",{"TELEGRAM_REVIEW_CHAT_ID":"123","TELEGRAM_CHANNEL_ID":"@PSIC_Official","PSIC_AUTO_PUBLIC":"true"}):
+            with patch("news_engine.telegram_api",side_effect=answers):
+                self.assertEqual(destinations(),{"review":"123","public":"@PSIC_Official"})
     def test_embedding(self):
         with patch("news_engine.ai",return_value={"data":[{"embedding":[0.1]*256}]}):
             self.assertEqual(len(embed("حدث")),256)
