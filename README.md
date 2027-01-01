@@ -1,7 +1,36 @@
-# PSIC News Engine
-Public-source news monitoring for Gaza and the West Bank. Human review before publication.
-## Setup
-Set repository Actions secrets TELEGRAM_BOT_TOKEN and TELEGRAM_REVIEW_CHAT_ID (a private review chat, not the public channel). Start the bot in that chat first.
-Run the workflow manually. It fetches public humanitarian reports from ReliefWeb and sends a digest to the review chat. Forward verified items manually to the channel.
-No public channel posting, live tactical tracking, or private data collection.
-The initial source is ReliefWeb; coverage is not comprehensive. Scheduled runs are best effort.
+# PSIC News Engine | محرك الأخبار
+
+مشروع لجمع الأخبار المدنية العامة المحلية والعالمية وإنتاج موجز صحفي عربي قائم على المصادر الأصلية.
+
+- مصادر RSS فلسطينية وعالمية، وReliefWeb عند إعداد اسم التطبيق المعتمد.
+- مرشحات عمر الخبر (48 ساعة) واستبعاد المحتوى غير المناسب. لا تتبع ميداني أو نشر تفاصيل عمليات أو بيانات خاصة.
+- صياغة عربية عبر OpenAI Responses API مع إخراج JSON منظم. النموذج الافتراضي gpt-6.1-terra قابل للتغيير.
+- كشف التكرار عبر الرابط الموحّد، العنوان المنظّم، تداخل الكلمات، بصمة الحدث، والتشابه الدلالي متعدد اللغات. العتبات تقريبية وتتطلب مراقبة واقعية.
+- سجل منع التكرار لمدة 30 يوماً في فرع psic-state. تُحفظ البصمة قبل كل إرسال، لتجنب تكرار الإرسال عند تعطل الاتصال. قد يؤدي الإرسال الفاشل إلى حجب الخبر حتى المراجعة.
+- أخبار محلية وإنسانية وحساسة تذهب للمراجعة الخاصة. النشر المباشر الاختياري يقتصر على موضوعات عالمية مدنية منخفضة المخاطر من المصادر المحددة. لا يدعي المحرك التحقق من مصدرين مستقلين.
+- معاينة الرابط الأصلي في تيليجرام، دون نسخ مواد مرئية محمية أو توليد صور خبرية مضللة.
+- GitHub Actions كل 30 دقيقة تقريباً، مع تقييد التشغيل المتزامن. تشغيل GitHub المجدول ليس مضمون التوقيت.
+
+## التشغيل
+
+في Settings → Secrets and variables → Actions:
+
+Secrets:
+- OPENAI_API_KEY: مفتاح API يعمل ومرتبط برصيد أو ميزانية.
+- TELEGRAM_BOT_TOKEN: رمز البوت من BotFather.
+- TELEGRAM_REVIEW_CHAT_ID: معرّف المحادثة الخاصة بالمراجعة؛ افتح البوت فيها أولاً.
+- TELEGRAM_CHANNEL_ID: اختياري؛ اسم قناة عامة مثل @PSIC_Official أو معرف رقمي؛ يجب أن يكون البوت مشرفاً ويملك صلاحية النشر.
+
+Variables:
+- PSIC_ENABLED=true: يسمح بالإرسال الفعلي المجدول واليدوي بعد الاختبار.
+- PSIC_AUTO_PUBLIC=true: اختياري لتفعيل النشر المباشر ضمن النطاق الموضح أعلاه.
+- RELIEFWEB_APPNAME: اسم التطبيق الموافق عليه إن وجد.
+- OPENAI_MODEL: اختياري، النموذج الافتراضي gpt-6.1-terra.
+- PSIC_MAX_ITEMS: عدد محاولات التحرير لكل تشغيل، الافتراضي 8 والحد الأقصى 30.
+- PSIC_EXTRA_SOURCES: مصفوفة JSON لمصادر RSS إضافية تختارها الإدارة. الحقول name وregion (فلسطين أو عالمي) وurl وtype (rss). تحقق من رخصة المصدر وصلاحية الرابط أولاً.
+
+شغّل Actions → PSIC News Engine → Run workflow ومع live=false لاختبار المصدر ومعاينة عدد المسودات. ثم راجع سجل التنفيذ قبل تفعيل PSIC_ENABLED. لا تحذف فرع psic-state لأنه ذاكرة منع التكرار. الشيفرة لا تسجل مفاتيح API أو رموز تيليجرام. الفرع يحتوي بصمات مختصرة ومتجهات للموضوعات العامة، وليس نصوص الأخبار أو الأسرار. قد يختلف دعم RSS وتوافر المصادر بمرور الوقت؛ يظهر فشل كل مصدر في السجل ويستمر العمل مع بقية المصادر.
+
+اختبارات محلية: python -m unittest discover -v
+
+وثائق OpenAI: https://developers.openai.com/api/docs/guides/structured-outputs

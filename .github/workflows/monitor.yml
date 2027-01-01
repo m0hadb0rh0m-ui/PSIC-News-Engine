@@ -1,13 +1,26 @@
-name: PSIC review digest
+name: PSIC News Engine
 on:
   workflow_dispatch:
-  push:
+    inputs:
+      live:
+        description: "Send eligible posts to configured Telegram destinations"
+        type: boolean
+        default: false
+  schedule:
+    - cron: '7,37 * * * *'
+  pull_request:
     paths:
+      - 'news_engine.py'
+      - 'sources.json'
+      - 'test_news_engine.py'
       - '.github/workflows/monitor.yml'
 permissions:
   contents: read
+concurrency:
+  group: psic-news-engine
+  cancel-in-progress: false
 jobs:
-  monitor:
+  tests:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -16,8 +29,37 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -v
-      - run: python monitor.py
+  news:
+    needs: tests
+    if: github.event_name != 'pull_request' && (github.event_name == 'workflow_dispatch' || vars.PSIC_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          ref: psic-state
+          path: .psic-state
+      - name: Collect, deduplicate and prepare news
         env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_REVIEW_CHAT_ID: ${{ secrets.TELEGRAM_REVIEW_CHAT_ID }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
           RELIEFWEB_APPNAME: ${{ vars.RELIEFWEB_APPNAME }}
+          PSIC_MAX_ITEMS: ${{ vars.PSIC_MAX_ITEMS }}
+          PSIC_EXTRA_SOURCES: ${{ vars.PSIC_EXTRA_SOURCES }}
+          PSIC_AUTO_PUBLIC: ${{ vars.PSIC_AUTO_PUBLIC }}
+          LIVE: ${{ (github.event_name == 'schedule' && vars.PSIC_ENABLED == 'true') || (github.event_name == 'workflow_dispatch' && inputs.live && vars.PSIC_ENABLED == 'true') }}
+        run: |
+          if [ "$LIVE" = "true" ]; then
+            python news_engine.py --live --persist-git
+          else
+            python news_engine.py
+          fi

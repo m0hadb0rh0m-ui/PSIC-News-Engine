@@ -1,0 +1,61 @@
+[
+  {
+    "name": "شبكة فلسطين الإخبارية (العربية)",
+    "region": "فلسطين",
+    "url": "https://pnn.ps/feed",
+    "type": "rss"
+  },
+  {
+    "name": "شبكة فلسطين الإخبارية (PNN)",
+    "region": "فلسطين",
+    "url": "https://english.pnn.ps/feed",
+    "type": "rss"
+  },
+  {
+    "name": "Global Voices – Palestine",
+    "region": "فلسطين",
+    "url": "https://globalvoices.org/-/world/middle-east-north-africa/palestine/feed/",
+    "type": "rss"
+  },
+  {
+    "name": "ReliefWeb",
+    "region": "فلسطين",
+    "type": "reliefweb"
+  },
+  {
+    "name": "أخبار الأمم المتحدة",
+    "region": "عالمي",
+    "url": "https://news.un.org/feed/subscribe/ar/news/all/rss.xml",
+    "type": "rss"
+  },
+  {
+    "name": "BBC عربي",
+    "region": "عالمي",
+    "url": "https://feeds.bbci.co.uk/arabic/rss.xml",
+    "type": "rss"
+  },
+  {
+    "name": "BBC World",
+    "region": "عالمي",
+    "url": "https://feeds.bbci.co.uk/news/world/rss.xml",
+    "type": "rss"
+  },
+  {
+    "name": "BBC Business",
+    "region": "عالمي",
+    "url": "https://feeds.bbci.co.uk/news/business/rss.xml",
+    "type": "rss"
+  },
+  {
+    "name": "BBC Technology",
+    "region": "عالمي",
+    "url": "https://feeds.bbci.co.uk/news/technology/rss.xml",
+    "type": "rss"
+  },
+  {
+    "name": "BBC Science",
+    "region": "عالمي",
+    "url": "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml",
+    "type": "rss"
+  }
+]
