@@ -57,5 +57,35 @@
     "region": "عالمي",
     "url": "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml",
     "type": "rss"
+  },
+  {
+    "name": "Al Jazeera English",
+    "region": "عالمي",
+    "url": "https://www.aljazeera.com/xml/rss/all.xml",
+    "type": "rss"
+  },
+  {
+    "name": "DW عربية",
+    "region": "عالمي",
+    "url": "https://rss.dw.com/rdf/rss-ar-all",
+    "type": "rss"
+  },
+  {
+    "name": "فرانس 24 عربي",
+    "region": "عالمي",
+    "url": "https://www.france24.com/ar/rss",
+    "type": "rss"
+  },
+  {
+    "name": "UN News English",
+    "region": "عالمي",
+    "url": "https://news.un.org/feed/subscribe/en/news/all/rss.xml",
+    "type": "rss"
+  },
+  {
+    "name": "منظمة الصحة العالمية",
+    "region": "عالمي",
+    "url": "https://www.who.int/rss-feeds/news-english.xml",
+    "type": "rss"
   }
 ]
