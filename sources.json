@@ -1,5 +1,53 @@
 [
   {
+    "name": "وكالة شهاب للأنباء",
+    "region": "فلسطين",
+    "url": "https://shehabnews.net/ar/rss",
+    "type": "rss"
+  },
+  {
+    "name": "فلسطين بوست",
+    "region": "فلسطين",
+    "url": "https://ppost.ps/rss/category/all",
+    "type": "rss"
+  },
+  {
+    "name": "وكالة صفا",
+    "region": "فلسطين",
+    "url": "https://safa.ps/rss/category/all",
+    "type": "rss"
+  },
+  {
+    "name": "سما الإخبارية",
+    "region": "فلسطين",
+    "url": "https://samanews.ps/ar/rss.php",
+    "type": "rss"
+  },
+  {
+    "name": "وكالة سوا",
+    "region": "فلسطين",
+    "url": "https://palsawa.com/rss/category/all",
+    "type": "rss"
+  },
+  {
+    "name": "وكالة وفا",
+    "region": "فلسطين",
+    "url": "https://www.wafa.ps/",
+    "type": "discover"
+  },
+  {
+    "name": "الأونروا",
+    "region": "فلسطين",
+    "url": "https://www.unrwa.org/",
+    "type": "discover"
+  },
+  {
+    "name": "أوتشا الأرض الفلسطينية المحتلة",
+    "region": "فلسطين",
+    "url": "https://www.ochaopt.org/",
+    "type": "discover"
+  },
+  {
     "name": "شبكة فلسطين الإخبارية (العربية)",
     "region": "فلسطين",
     "url": "https://pnn.ps/feed",
