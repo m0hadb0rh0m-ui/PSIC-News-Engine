@@ -138,7 +138,16 @@ def collect(sources):
                 print(f"{source['name']}: unavailable ({type(exc).__name__})")
     if not successes:
         raise RuntimeError("All configured sources failed")
-    return sorted(items, key=lambda x: x["date"], reverse=True)
+    # Alternate local and international candidates so one busy feed cannot starve local news.
+    local = sorted((x for x in items if x["region"] == "فلسطين"), key=lambda x: x["date"], reverse=True)
+    world = sorted((x for x in items if x["region"] != "فلسطين"), key=lambda x: x["date"], reverse=True)
+    alternated = []
+    for i in range(max(len(local), len(world))):
+        if i < len(local):
+            alternated.append(local[i])
+        if i < len(world):
+            alternated.append(world[i])
+    return alternated
 
 def tokens(title):
     return sorted({digest(t)[:24] for t in normalized(title).split() if t not in STOP and len(t) > 2})
@@ -261,6 +270,7 @@ def main():
         if duplicate(fingerprint(item),history):
             continue
         if not os.getenv("OPENAI_API_KEY"):
+            history.append(fingerprint(item))
             print("Preview eligible:", item["source"], item["date"])
             continue
         if attempts >= budget:
