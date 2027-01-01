@@ -22,6 +22,7 @@ UTC = timezone.utc
 CATEGORIES = ("صحة", "تعليم", "اقتصاد", "علوم وتقنية", "ثقافة", "رياضة", "إنساني", "شؤون عامة", "خدمات وبلديات", "طقس")
 AUTO_CATEGORIES = {"تعليم", "اقتصاد", "علوم وتقنية", "ثقافة", "رياضة", "خدمات وبلديات", "طقس"}
 GAZA = re.compile(r"غز[ةه]|خ[اأ]ن يونس|خانيونس|دير البلح|رفح|الشمال الغزي|النصيرات|البريج|المغازي|جباليا|بيت لاهيا|بيت حانون|gaza|khan younis|rafah", re.I)
+CIVIC = re.compile(r"تعليم|مدرس|مدارس|جامع[ةه]|طلاب|طلب[ةه]|امتحان|مكتب[ةه]|مياه|كهرباء|بلدي[ةه]|خدمات|نظاف[ةه]|اقتصاد|زراع[ةه]|أسعار|اسعار|إعمار|اعمار|صحة|مستشفى|مساعدات|مبادرة|طقس|ثقاف|رياض|school|education|university|library|students|municipal|water|electricity|health|humanitarian|aid|economy|weather|culture|sport",re.I)
 RISK = re.compile(r"حرب|احتلال|نزاع|قت[لىل]|شهيد|شهداء|مجزرة|قصف|مسلح|مواجه|عسكري|أمن|مخابرات|انفجار|استشهاد|إجلاء|اخلاء|إخلاء|نفق|حاجز|أسرى|تحذير|كارثة|فيضانات|زلزال|war|conflict|military|occupation|security|casualt|evacuat|hostage|disaster|flood|earthquake", re.I)
 # Avoid ingesting operational conflict details; broad civilian humanitarian reports may be reviewed.
 SENSITIVE = re.compile(r"\b(?:military|troops|soldiers?|strike[s]?|attack[s]?|weapon[s]?|missile[s]?|rocket[s]?|bomb[s]?|raid[s]?|clash(?:es)?|gunfire|battalion|airstrike[s]?|frontline|hostage[s]?|assassination|killed|shooting)\b|قصف|غارة|غارات|اشتباك|صاروخ|صواريخ|استهداف|اقتحام|تمركز|تحركات عسكرية|قوات|جنود|كتائب|معارك|اغتيال|إطلاق نار|هجوم|مقتل", re.I)
@@ -166,9 +167,12 @@ def collect(sources):
     if not successes:
         raise RuntimeError("All configured sources failed")
     # Two Gaza candidates, then one other Palestinian and one global candidate.
-    gaza = sorted((x for x in items if x.get("gaza")), key=lambda x:x["date"], reverse=True)
-    local = sorted((x for x in items if not x.get("gaza") and x["region"]=="فلسطين"),key=lambda x:x["date"],reverse=True)
-    world = sorted((x for x in items if not x.get("gaza") and x["region"]!="فلسطين"),key=lambda x:x["date"],reverse=True)
+    def rank(x):
+        text=x["title"]+" "+x["summary"]
+        return (bool(CIVIC.search(text)) and not RISK.search(text),bool(CIVIC.search(text)),x["date"])
+    gaza = sorted((x for x in items if x.get("gaza")), key=rank, reverse=True)
+    local = sorted((x for x in items if not x.get("gaza") and x["region"]=="فلسطين"),key=rank,reverse=True)
+    world = sorted((x for x in items if not x.get("gaza") and x["region"]!="فلسطين"),key=rank,reverse=True)
     ordered = []
     from collections import deque
     g,l,w = map(deque,(gaza,local,world))
@@ -231,8 +235,8 @@ def rewrite(item):
         "لا تخترع تفاصيل أو أرقاماً أو اقتباسات، ولا تنقل النص حرفياً، ولا تدّع التحقق المستقل. "
         "حقل event وصف عربي موجز للحدث نفسه، يتضمن الكيان والحدث والتاريخ عند توفره لتحديد التكرار. "
         "region فلسطين للأخبار المتعلقة بفلسطين وإلا عالمي. "
-        "sensitive=true للأزمات والنزاعات والسياسة والسلامة والصحة والادعاءات الخطيرة. "
-        "usable=false عند نقص التفاصيل أو وجود بيانات شخصية أو تفاصيل ميدانية أو أخبار عن هجمات وأسلحة وتحركات عسكرية أو تحريض. "
+        "sensitive=true للأزمات والنزاعات والسياسة والسلامة والصحة والادعاءات الخطيرة، مع صياغة مدنية عامة لهذه الأخبار إن أمكن. "
+        "usable=false فقط إذا لم يتوافر خبر مدني قابل للتلخيص أو كان محور الخبر هجمات أو أسلحة أو عمليات عسكرية أو تحريض. اقبل الأخبار المدنية والإنسانية والتعليمية والخدمية العامة، وتجنب أي تفاصيل خاصة أو ميدانية. "
         "للخبر غير الصالح أعد حقول نصية فارغة. لا تضع روابط أو وسوماً في النص."
     )
     schema = {"type":"object","properties":fields,"required":list(fields),"additionalProperties":False}
@@ -362,7 +366,15 @@ def main():
     parser.add_argument("--live",action="store_true")
     parser.add_argument("--persist-git",action="store_true")
     parser.add_argument("--check-telegram",action="store_true")
+    parser.add_argument("--model-smoke",action="store_true")
     args = parser.parse_args()
+    if args.model_smoke:
+        example={"title":"مكتبة مدرسية تنظم نشاطاً ثقافياً للطلاب","summary":"أعلنت مكتبة مدرسية تنظيم نشاط قراءة للطلاب وتشجيعهم على استعارة الكتب، لتشجيع الثقافة والمطالعة.","source":"اختبار اصطناعي","region":"فلسطين","gaza":False,"date":now().isoformat(),"url":"https://example.org/fiction"}
+        sample=rewrite(example)
+        if not sample or len(embed(sample["event"]))!=1024:
+            raise RuntimeError("Local editorial smoke test failed")
+        print("Local Arabic generation and multilingual embedding smoke test passed")
+        return
     delivery={}
     if args.live or args.check_telegram:
         if not os.getenv("TELEGRAM_BOT_TOKEN"):
@@ -382,8 +394,9 @@ def main():
     sources = json.loads((ROOT/"sources.json").read_text(encoding="utf-8"))
     sources.extend(json.loads(os.getenv("PSIC_EXTRA_SOURCES") or "[]"))
     items = collect(sources)
-    budget = max(1,min(30,int(os.getenv("PSIC_MAX_ITEMS") or "8")))
-    attempts = sent = 0
+    budget = max(1,min(30,int(os.getenv("PSIC_MAX_ITEMS") or "10")))
+    max_posts = min(6,budget)
+    attempts = sent = public_count = review_count = 0
     for item in items:
         if duplicate(fingerprint(item),history):
             continue
@@ -391,18 +404,28 @@ def main():
             history.append(fingerprint(item))
             print("Preview eligible:", item["source"], item["date"])
             continue
-        if attempts >= budget:
+        if attempts >= budget or sent >= max_posts:
             break
         attempts += 1
         try:
             draft = rewrite(item)
             if not draft:
+                print("Editorial filter skipped:",item["source"])
+                if args.live:
+                    reserve(args.state,history,fingerprint(item),args.persist_git)
+                else:
+                    history.append(fingerprint(item))
                 continue
             entry = fingerprint(item,draft,embed(draft["event"]))
         except (ValueError,KeyError,TypeError) as exc:
             print("Invalid draft skipped:",type(exc).__name__)
             continue
         if duplicate(entry,history):
+            print("Semantic duplicate skipped:",item["source"])
+            if args.live:
+                reserve(args.state,history,fingerprint(item),args.persist_git)
+            else:
+                history.append(fingerprint(item))
             continue
         public = ("public" in delivery and not draft["sensitive"] and draft["category"] in AUTO_CATEGORIES)
         destination = delivery.get("public" if public else "review")
@@ -412,11 +435,14 @@ def main():
         if args.live:
             reserve(args.state,history,entry,args.persist_git)
             telegram(destination,format_message(item,draft,public))
+            print("Delivered:", "public" if public else "review", draft["category"], item["source"])
+            if public: public_count+=1
+            else: review_count+=1
         else:
             history.append(entry)
             print("Preview draft:", draft["category"], item["source"])
         sent += 1
-    print(f"Eligible items: {len(items)}; editorial requests: {attempts}; {'delivered' if args.live else 'previewed'}: {sent}")
+    print(f"Eligible items: {len(items)}; editorial requests: {attempts}; {'delivered' if args.live else 'previewed'}: {sent}; public: {public_count}; review: {review_count}")
 
 if __name__ == "__main__":
     main()
