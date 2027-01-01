@@ -10,6 +10,7 @@ import re
 import subprocess
 import unicodedata
 import urllib.parse
+import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
@@ -304,8 +305,7 @@ def git_save(directory):
     for args in (["add","state.json"],["-c","user.name=PSIC Bot","-c","user.email=psic-bot@users.noreply.github.com","commit","-m","Reserve news fingerprint"],["push","origin","HEAD:psic-state"]):
         subprocess.run(["git","-C",str(directory),*args], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-def reserve(state, history, entry, persist):
-    history.append(entry)
+def save_history(state,history,persist):
     state.parent.mkdir(parents=True, exist_ok=True)
     temp = state.with_suffix(".tmp")
     temp.write_text(json.dumps(history, separators=(",",":")),encoding="utf-8")
@@ -313,15 +313,41 @@ def reserve(state, history, entry, persist):
     if persist:
         git_save(state.parent)
 
+def reserve(state,history,entry,persist):
+    history.append(entry)
+    save_history(state,history,persist)
+
+class TelegramRejected(RuntimeError):
+    pass
+
 def telegram_api(method, payload=None):
     token=os.environ["TELEGRAM_BOT_TOKEN"]
+    def reject(code,description):
+        desc=str(description).lower()
+        reason=next((label for needle,label in (
+            ("chat not found","chat-not-found"),("bot was blocked","bot-blocked"),
+            ("not enough rights","permission-denied"),("forbidden","forbidden"),
+            ("message is too long","message-too-long"),("can't parse","invalid-message-format"),
+            ("chat_write_forbidden","chat-write-forbidden"),("retry after","rate-limited"),
+            ("unauthorized","token-invalid"),("bot is not a member","bot-not-member"),
+            ("linked chat","linked-chat"),("link_preview","link-preview-invalid")
+        ) if needle in desc),"request-rejected")
+        if code in (400,401,403,404,429):
+            raise TelegramRejected(f"Telegram {method}: HTTP {code} ({reason})")
+        raise RuntimeError(f"Telegram {method}: HTTP {code}; outcome uncertain")
     try:
         result=json.loads(http("https://api.telegram.org/bot"+token+"/"+method,payload))
-        if not result.get("ok"):
-            raise RuntimeError("Telegram rejected request")
-        return result["result"]
-    except Exception:
-        raise RuntimeError("Telegram "+method+" failed; verify bot and destination") from None
+    except urllib.error.HTTPError as exc:
+        try:
+            body=json.loads(exc.read(8192))
+        except Exception:
+            body={}
+        reject(exc.code,body.get("description",""))
+    except Exception as exc:
+        raise RuntimeError("Telegram "+method+" transport failure ("+type(exc).__name__+")") from None
+    if not result.get("ok"):
+        reject(result.get("error_code",0),result.get("description",""))
+    return result["result"]
 
 def destinations():
     bot=telegram_api("getMe")
@@ -351,14 +377,11 @@ def destinations():
     return valid
 
 def telegram(chat, message):
-    try:
-        token = os.environ["TELEGRAM_BOT_TOKEN"]
-        data = json.loads(http("https://api.telegram.org/bot"+token+"/sendMessage",
-                          {"chat_id":chat,"text":message,"link_preview_options":{"is_disabled":False}}))
-        if not data.get("ok"):
-            raise RuntimeError("Telegram rejected message")
-    except Exception:
-        raise RuntimeError("Telegram delivery uncertain; reservation kept to prevent duplicate") from None
+    # Plain text; omit optional parameters that can cause bot API compatibility problems.
+    result=telegram_api("sendMessage",{"chat_id":chat,"text":message})
+    if not isinstance(result,dict) or not isinstance(result.get("message_id"),int):
+        raise RuntimeError("Telegram response lacked message identifier; outcome uncertain")
+    return result["message_id"]
 
 def main():
     parser = argparse.ArgumentParser()
@@ -367,13 +390,21 @@ def main():
     parser.add_argument("--persist-git",action="store_true")
     parser.add_argument("--check-telegram",action="store_true")
     parser.add_argument("--model-smoke",action="store_true")
+    parser.add_argument("--telegram-test",action="store_true")
     args = parser.parse_args()
     if args.model_smoke:
-        example={"title":"مكتبة مدرسية تنظم نشاطاً ثقافياً للطلاب","summary":"أعلنت مكتبة مدرسية تنظيم نشاط قراءة للطلاب وتشجيعهم على استعارة الكتب، لتشجيع الثقافة والمطالعة.","source":"اختبار اصطناعي","region":"فلسطين","gaza":False,"date":now().isoformat(),"url":"https://example.org/fiction"}
+        example={"title":"مكتبة افتراضية تنظم نشاطاً ثقافياً للطلاب","summary":"في هذا المثال التدريبي الافتراضي، أعلنت مكتبة مدرسية تنظيم نشاط قراءة للطلاب وتشجيعهم على استعارة الكتب. هذا نص اختبار غير حقيقي.","source":"اختبار اصطناعي","region":"فلسطين","gaza":False,"date":now().isoformat(),"url":"https://example.org/fiction"}
         sample=rewrite(example)
         if not sample or len(embed(sample["event"]))!=1024:
             raise RuntimeError("Local editorial smoke test failed")
         print("Local Arabic generation and multilingual embedding smoke test passed")
+        return
+    if args.telegram_test:
+        delivery=destinations()
+        if "review" not in delivery:
+            raise RuntimeError("Private review destination unavailable")
+        telegram(delivery["review"],"PSIC | اختبار الاتصال الخاص بنجاح تفعيل محرك الأخبار. لا يمثل خبراً للنشر.")
+        print("Private Telegram sendMessage acknowledged")
         return
     delivery={}
     if args.live or args.check_telegram:
@@ -433,8 +464,44 @@ def main():
             print("Review needed but not configured; retained for later")
             continue
         if args.live:
+            entry["status"]="reserved"
+            entry["destination"]="public" if public else "review"
             reserve(args.state,history,entry,args.persist_git)
-            telegram(destination,format_message(item,draft,public))
+            try:
+                telegram(destination,format_message(item,draft,public))
+            except TelegramRejected as exc:
+                print(str(exc), "destination:",entry["destination"])
+                if public and "review" in delivery:
+                    delivery.pop("public",None)
+                    public=False
+                    entry["destination"]="review"
+                    try:
+                        telegram(delivery["review"],format_message(item,draft,False))
+                    except TelegramRejected as fallback:
+                        print(str(fallback),"destination: review")
+                        delivery.pop("review",None)
+                        history.remove(entry)
+                        save_history(args.state,history,args.persist_git)
+                        break
+                    except RuntimeError as fallback:
+                        print(str(fallback),"destination: review; reservation kept")
+                        delivery.pop("review",None)
+                        break
+                else:
+                    delivery.pop(entry["destination"],None)
+                    history.remove(entry)
+                    save_history(args.state,history,args.persist_git)
+                    if not delivery:
+                        break
+                    continue
+            except RuntimeError as exc:
+                print(str(exc),"destination:",entry["destination"],"; reservation kept to avoid duplicate")
+                delivery.pop(entry["destination"],None)
+                if not delivery:
+                    break
+                continue
+            entry["status"]="delivered"
+            save_history(args.state,history,args.persist_git)
             print("Delivered:", "public" if public else "review", draft["category"], item["source"])
             if public: public_count+=1
             else: review_count+=1
