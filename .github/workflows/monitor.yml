@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       live:
-        description: "Send eligible posts to configured Telegram destinations"
+        description: "Send eligible posts to verified Telegram destinations"
         type: boolean
         default: false
   schedule:
@@ -33,7 +33,7 @@ jobs:
     needs: tests
     if: github.event_name != 'pull_request' && (github.event_name == 'workflow_dispatch' || vars.PSIC_ENABLED == 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:
@@ -45,21 +45,39 @@ jobs:
         with:
           ref: psic-state
           path: .psic-state
-      - name: Collect, deduplicate and prepare news
+      - name: Cache local open models
+        uses: actions/cache@v4
+        with:
+          path: .ollama-models
+          key: psic-ollama-qwen3-4b-bgem3-v1
+      - name: Start local Ollama AI
+        run: |
+          mkdir -p "$PWD/.ollama-models"
+          docker run --detach --name psic-ollama --publish 127.0.0.1:11434:11434 --volume "$PWD/.ollama-models:/root/.ollama/models" ollama/ollama:latest
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:11434/api/version; then break; fi
+            sleep 3
+          done
+          curl --fail --silent http://127.0.0.1:11434/api/version
+          docker exec psic-ollama ollama pull qwen3:4b
+          docker exec psic-ollama ollama pull bge-m3
+      - name: Collect, deduplicate, edit and route news
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+          PSIC_AI_BACKEND: ollama
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_REVIEW_CHAT_ID: ${{ secrets.TELEGRAM_REVIEW_CHAT_ID }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
           RELIEFWEB_APPNAME: ${{ vars.RELIEFWEB_APPNAME }}
-          PSIC_MAX_ITEMS: ${{ vars.PSIC_MAX_ITEMS }}
+          PSIC_MAX_ITEMS: ${{ vars.PSIC_MAX_ITEMS || '4' }}
           PSIC_EXTRA_SOURCES: ${{ vars.PSIC_EXTRA_SOURCES }}
-          PSIC_AUTO_PUBLIC: ${{ vars.PSIC_AUTO_PUBLIC }}
+          PSIC_AUTO_PUBLIC: ${{ vars.PSIC_AUTO_PUBLIC != 'false' }}
           LIVE: ${{ (github.event_name == 'schedule' && vars.PSIC_ENABLED == 'true') || (github.event_name == 'workflow_dispatch' && inputs.live && vars.PSIC_ENABLED == 'true') }}
         run: |
           if [ "$LIVE" = "true" ]; then
             python news_engine.py --live --persist-git
           else
-            python news_engine.py
+            python news_engine.py --check-telegram
           fi
+      - name: Stop local models
+        if: always()
+        run: docker rm -f psic-ollama || true
