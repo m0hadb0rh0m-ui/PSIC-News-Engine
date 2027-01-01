@@ -15,11 +15,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Verify Telegram bot and channel without posting
+      - name: Verify Telegram bot and private delivery
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_REVIEW_CHAT_ID: ${{ secrets.TELEGRAM_REVIEW_CHAT_ID }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
           PSIC_AUTO_PUBLIC: 'true'
         run: |
-          python -c 'from news_engine import destinations; verified=destinations(); assert verified, "No destination verified"'
+          python news_engine.py --telegram-test
