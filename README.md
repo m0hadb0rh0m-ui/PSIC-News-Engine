@@ -18,13 +18,13 @@ Settings → Secrets and variables → Actions:
 
 - TELEGRAM_BOT_TOKEN وTELEGRAM_REVIEW_CHAT_ID: أسرار موجودة سابقاً، يتحقق المحرك من صلاحيتها قبل النشر.
 - TELEGRAM_CHANNEL_ID: اختياري، الافتراضي @PSIC_Official. يجب أن يكون البوت مشرفاً بصلاحية نشر الرسائل.
-- PSIC_ENABLED=true: تفعيل الإرسال المجدول واليدوي.
-- PSIC_AUTO_PUBLIC=false: إيقاف النشر العام والإبقاء على المراجعة الخاصة.
+- PSIC_ENABLED=true: تفعيل الجمع والتحرير المجدول.
+- PSIC_LIVE_ENABLED=true: السماح بالإرسال الفعلي بعد التحقق من الاتصال وتأكيد الإدارة.\n- PSIC_AUTO_PUBLIC=true: السماح بالنشر العام للأخبار المدنية المؤهلة بعد تأكيد الإدارة. الافتراضي معاينة دون نشر عام.
 - PSIC_MAX_ITEMS: افتراضياً 10 محاولات تحرير بحد أقصى 6 منشورات كل نصف ساعة؛ يمكن ضبطه من 1 إلى 30 بما يلائم سرعة المشغّل.
 - RELIEFWEB_APPNAME: اسم التطبيق المعتمد اختيارياً.
 - PSIC_EXTRA_SOURCES: مصفوفة JSON اختيارية للمصادر الإضافية، تضم name وregion وurl وtype (rss أو discover). راجع صلاحية المصدر ورخصته.
 
-شغّل Actions → PSIC News Engine → Run workflow مع live=false لتجربة المصادر والتأكد من عمل النموذج وصلاحيات تيليجرام دون النشر. ثم فعّل PSIC_ENABLED. تعمل الجدولة كل 30 دقيقة تقريباً بعد التفعيل.
+شغّل Actions → PSIC News Engine → Run workflow مع live=false لتجربة المصادر والتأكد من عمل النموذج وصلاحيات تيليجرام دون النشر. ثم فعّل PSIC_ENABLED للجمع والتحرير المجدول، وPSIC_LIVE_ENABLED وPSIC_AUTO_PUBLIC عند اعتماد الإرسال. تعمل الجدولة كل 30 دقيقة تقريباً بعد التفعيل.
 
 الاختبارات: python -m unittest discover -v
 
