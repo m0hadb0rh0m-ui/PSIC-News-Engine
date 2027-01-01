@@ -1,0 +1,25 @@
+name: PSIC Connectivity
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/connectivity.yml'
+permissions:
+  contents: read
+jobs:
+  telegram:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify Telegram bot and channel without posting
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_REVIEW_CHAT_ID: ${{ secrets.TELEGRAM_REVIEW_CHAT_ID }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          PSIC_AUTO_PUBLIC: 'true'
+        run: |
+          python -c 'from news_engine import destinations; verified=destinations(); assert verified, "No destination verified"'
